@@ -17,5 +17,7 @@ history/
 models/*.onnx
 models/whisper/
 
-# IDE
-.cursor/
+# IDE / Cursor — keep shared agent rules, ignore local plans
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**/*.mdc

@@ -182,6 +182,10 @@ pip install -e ".[dev]"
 pytest tests/ -v
 ```
 
+## For AI agents / maintainers
+
+Start with [`AGENTS.md`](AGENTS.md). Debug playbook: [`docs/DEBUG_CHEATSHEET.md`](docs/DEBUG_CHEATSHEET.md). Cursor loads `.cursor/rules/` automatically by topic.
+
 ## License
 
 MIT

@@ -1,0 +1,39 @@
+---
+description: Mattermost auth/channel errors, CLI, systemd, GNOME tray
+globs: daemon/mattermost/**/*.py,daemon/main.py,daemon/dbus_service.py,daemon/state_machine.py,extension/**/*,systemd/**/*,scripts/**/*
+alwaysApply: false
+---
+
+# Mattermost & runtime
+
+## Auth / post failures
+
+- Token OK but post **403** → wrong `channel_id` or user not in channel (not transient; client does not retry 403)
+- Fix: `python -m daemon.main list-channels` and set ID from that list into settings.toml
+- Errors should surface API body (`MattermostAPIError`); keep that behavior
+
+## Config
+
+- Template: `config/settings.example.toml`
+- Live: `~/.config/worklog-daemon/settings.toml`
+- Server historically: `goft.charisma.ir` — never log or commit the token
+
+## CLI shortcuts
+
+```bash
+.venv/bin/python -m daemon.main list-channels
+.venv/bin/python -m daemon.main test-mattermost --message "ping"
+.venv/bin/python -m daemon.main --debug run --enable
+```
+
+## Wake word
+
+- Prefer custom ONNX via `scripts/train-wake-word.sh`
+- Until trained: `wake_word.mode = "vad"` (speech start / silence stop)
+- openWakeWord on Py3.14 may need `--no-deps` install (see README)
+
+## Tray
+
+- Extension: `extension/` (GNOME Shell **50**)
+- D-Bus name: `com.matermost.WorkLog`
+- systemd unit: `systemd/worklog-daemon.service` (user)

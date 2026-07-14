@@ -1,0 +1,33 @@
+---
+description: Core project map, env, and agent hard rules for speech-to-worklog
+alwaysApply: true
+---
+
+# Project core
+
+Voice worklog: Persian mic → local Whisper → parse → Mattermost. Start at `AGENTS.md`.
+
+## Paths
+
+- Code: `daemon/` · Config templates: `config/` · Tray: `extension/`
+- Secrets: `~/.config/worklog-daemon/settings.toml` (never commit)
+- Models: `models/whisper/` (gitignored)
+- Run with `.venv/bin/python`, not system python
+
+## Architecture
+
+`main` → `state_machine` → `stt/transcriber` → `stt/vocabulary` → `parser/category_parser` → `mattermost/client`  
+Tray ↔ D-Bus (`daemon/dbus_service.py`) ↔ daemon
+
+## Defaults that matter
+
+- STT is always on-device; `--offline` / `local_files_only` only blocks downloads
+- `fa-large` = Persian CT2 model in `daemon/stt/models.py`
+- Quality profiles in `daemon/config.py`: `economy|balanced|quality|max_vram`
+- Fix Whisper tech-term errors in `config/categories.yaml` aliases first
+
+## Do not
+
+- Commit tokens or expand README unless asked
+- Re-enable default hotwords/initial_prompt (causes garbage Persian)
+- Invent cloud STT; scope is local faster-whisper

@@ -1,0 +1,35 @@
+---
+description: STT/Whisper pitfalls, quality profiles, vocabulary aliases
+globs: daemon/stt/**/*.py,daemon/audio/**/*.py,daemon/config.py,config/categories.yaml,config/vocabulary.txt,config/settings.example.toml
+alwaysApply: false
+---
+
+# STT pipeline
+
+## Files
+
+- `transcriber.py` — load model, preprocess audio, reject bad short transcripts
+- `models.py` / `downloader.py` — presets + Hub download
+- `vocabulary.py` — post-process; aliases from categories via parser path
+- `categories.yaml` — phonetic mistakes → canonical (`فوسکرس` → PostgreSQL)
+
+## Known pitfalls (already hit)
+
+| Symptom | Cause / fix |
+|---------|-------------|
+| Nonsense Persian (`ه می‌هاید`) | Long `initial_prompt`/`hotwords` — keep both **off** by default |
+| CUDA OOM on 3050 Ti 4GB | `float32`/`max_vram`; loader should fall back to float16 |
+| Soft speech cut off | `whisper_vad_filter` / `silence_trim` too aggressive |
+| API errors in silero | Use current VadOptions API in `daemon/audio/vad.py` |
+| Bad short lines posting | Garbage reject in transcriber (`reject_avg_logprob`, length checks) |
+
+## Fixing a misheard tech term
+
+1. Reproduce with `--debug record ...`
+2. Copy exact wrong text into `config/categories.yaml` `aliases:`
+3. Optionally add term to `config/vocabulary.txt`
+4. Add a parser/vocab test if pattern is reusable
+
+## Quality knobs
+
+Prefer `[stt].quality` profiles over ad-hoc beam/compute edits. Explicit TOML fields override profile after merge — check `apply_stt_quality_profile` + load order in `config.py`.
