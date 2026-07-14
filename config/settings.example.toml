@@ -1,0 +1,40 @@
+[mattermost]
+url = "https://mattermost.example.com"
+token = "your-personal-access-token"
+channel_id = "your-private-channel-id"
+
+[audio]
+sample_rate = 16000
+channels = 1
+# device = 0  # uncomment and set index for a specific microphone
+
+[wake_word]
+enabled = true
+# mode: openwakeword (phrase models) or vad (speech starts recording, silence stops)
+mode = "openwakeword"
+wake_phrase = "helios"
+stop_phrase = "tamam"
+# Paths to custom openWakeWord ONNX models (train with scripts/train-wake-word.sh)
+wake_model = "models/wake_helios.onnx"
+stop_model = "models/stop_tamam.onnx"
+sensitivity = 0.5
+silence_stop_seconds = 2.0
+
+[stt]
+model = "vhdm/whisper-large-fa-v1"
+# Fallback if Persian model unavailable: "large-v3-turbo"
+device = "auto"  # auto | cuda | cpu
+compute_type = "int8_float16"  # use "int8" on CPU
+language = "fa"
+vocabulary_file = "config/vocabulary.txt"
+
+[parser]
+categories_file = "config/categories.yaml"
+
+[daemon]
+enabled_on_start = false
+log_file = "~/.local/share/worklog-daemon/daemon.log"
+history_dir = "~/.local/share/worklog-daemon/history"
+
+[notifications]
+enabled = true

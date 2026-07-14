@@ -1,0 +1,16 @@
+/* WorkLog tray icon states */
+.worklog-icon-disabled {
+    color: #9e9e9e;
+}
+
+.worklog-icon-idle {
+    color: #4caf50;
+}
+
+.worklog-icon-recording {
+    color: #f44336;
+}
+
+.worklog-icon-busy {
+    color: #ff9800;
+}

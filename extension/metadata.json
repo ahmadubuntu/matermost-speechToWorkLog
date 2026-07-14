@@ -1,0 +1,8 @@
+{
+  "uuid": "worklog-tray@matermost-speech",
+  "name": "WorkLog Tray",
+  "description": "Toggle Mattermost speech-to-worklog daemon from the system tray",
+  "shell-version": ["50"],
+  "version": 1,
+  "url": "https://github.com/local/worklog-tray"
+}

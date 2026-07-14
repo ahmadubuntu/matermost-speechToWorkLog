@@ -1,0 +1,37 @@
+# Known category aliases for post-processing (Persian → canonical)
+aliases:
+  "بکلاگ گتوی": "بکلاگ گتوی"
+  "backlog gateway": "بکلاگ گتوی"
+  "استوری هلیوس": "استوری Helios"
+  "story helios": "استوری Helios"
+  "هلیوس": "Helios"
+  "استیج": "stage"
+  "استیجینگ": "staging"
+  "پروداکشن": "production"
+  "کالکشن": "collection"
+  "کالکش": "collection"
+
+# Action verb patterns (Persian) that mark start of the action description
+action_markers:
+  - "ایجاد کردم"
+  - "ساختم"
+  - "اضافه کردم"
+  - "حذف کردم"
+  - "آپدیت کردم"
+  - "به‌روز کردم"
+  - "دیپلوی کردم"
+  - "تست کردم"
+  - "رفع کردم"
+  - "بررسی کردم"
+  - "نوشتم"
+  - "پیاده کردم"
+  - "انجام دادم"
+
+# Separators between category segments
+separators:
+  - "،"
+  - ","
+  - "."
+  - " برای "
+  - " در مورد "
+  - " روی "

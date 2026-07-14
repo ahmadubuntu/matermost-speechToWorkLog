@@ -1,0 +1,14 @@
+[Unit]
+Description=Mattermost Speech-to-WorkLog Daemon
+After=sound.target pipewire.service pipewire-pulse.service
+Wants=pipewire.service
+
+[Service]
+Type=simple
+Environment=WORKLOG_CONFIG=%h/.config/worklog-daemon/settings.toml
+ExecStart=%h/.local/share/worklog-daemon/venv/bin/python -m daemon.main run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
