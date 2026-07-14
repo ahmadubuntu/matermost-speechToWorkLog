@@ -1,4 +1,6 @@
+# Canonical English terms (for hotwords / fuzzy English fixes)
 Kubernetes
+K8s
 Helm
 Helm chart
 Helmfile
@@ -6,11 +8,9 @@ ingress
 namespace
 deployment
 pod
-wso2
 gateway
 collection
 API
-Lens
 ArgoCD
 Terraform
 Ansible
@@ -18,27 +18,43 @@ Jenkins
 GitLab
 Docker
 PostgreSQL
+Postgres
 MongoDB
+Mongo
+MariaDB
+MySQL
 Kafka
+Redis
+Valkey
+Elasticsearch
+Elastic
+ELK
+Kibana
+Logstash
+OpenSearch
+ClickHouse
+Sentry
+Cassandra
+RabbitMQ
+ZooKeeper
+Schema Registry
+MinIO
 Spark
 Airflow
 Dagster
 dbt
+Prometheus
+Grafana
+Nginx
+Lens
+wso2
 development
 staging
 production
-general
-brokerage
-ULI
-CIP
-OMS
-Middle Office
 backlog
 pipeline
 DevOps
 CI/CD
-Redis
-Elasticsearch
-Grafana
-Prometheus
-Nginx
+Jira
+Confluence
+Helios

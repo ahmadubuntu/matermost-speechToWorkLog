@@ -52,11 +52,99 @@ class WakeWordConfig:
 
 @dataclass
 class SttConfig:
-    model: str = "vhdm/whisper-large-fa-v1"
+    # Preset alias (tiny/base/small/medium/large-v3-turbo/large-v3/fa-large) or HF id or local path
+    model: str = "fa-large"
+    fallback_model: str = "large-v3-turbo"
     device: str = "auto"
-    compute_type: str = "int8_float16"
+    # economy | balanced | quality | max_vram  — sets compute/beam/keep_model defaults
+    quality: str = "quality"
+    compute_type: str = "float16"
     language: str = "fa"
     vocabulary_file: str = "config/vocabulary.txt"
+    # If true, never download — inference is ALWAYS local either way
+    local_files_only: bool = False
+    download_root: str = "models/whisper"
+    use_hotwords: bool = False
+    use_initial_prompt: bool = False
+    initial_prompt: str = ""
+    beam_size: int = 8
+    best_of: int = 5
+    log_prob_threshold: float = -1.5
+    no_speech_threshold: float = 0.6
+    compression_ratio_threshold: float = 2.4
+    condition_on_previous_text: bool = False
+    reject_avg_logprob: float = -0.8
+    keep_model_loaded: bool = True
+    # Audio front-end (more signal retained → better accuracy, uses a bit more GPU work)
+    silence_trim: bool = True
+    normalize_audio: bool = True
+    # Whisper internal VAD (can drop soft speech — often disable for max quality)
+    whisper_vad_filter: bool = True
+    patience: float = 1.0
+
+
+# Applied when [stt].quality is set (explicit fields in toml still win after merge)
+STT_QUALITY_PROFILES: dict[str, dict] = {
+    "economy": {
+        "compute_type": "int8_float16",
+        "beam_size": 5,
+        "best_of": 3,
+        "keep_model_loaded": False,
+        "use_hotwords": False,
+        "use_initial_prompt": False,
+        "silence_trim": True,
+        "normalize_audio": True,
+        "whisper_vad_filter": True,
+        "patience": 1.0,
+    },
+    "balanced": {
+        "compute_type": "float16",
+        "beam_size": 5,
+        "best_of": 5,
+        "keep_model_loaded": True,
+        "use_hotwords": False,
+        "use_initial_prompt": False,
+        "silence_trim": True,
+        "normalize_audio": True,
+        "whisper_vad_filter": True,
+        "patience": 1.0,
+    },
+    "quality": {
+        "compute_type": "float16",
+        "beam_size": 8,
+        "best_of": 5,
+        "keep_model_loaded": True,
+        "use_hotwords": False,
+        "use_initial_prompt": False,
+        "silence_trim": False,
+        "normalize_audio": True,
+        "whisper_vad_filter": True,
+        "patience": 1.5,
+    },
+    # Maximize useful GPU memory on 4GB: float32 weights + wider beam.
+    # If CUDA OOM occurs, loader auto-falls back to float16.
+    "max_vram": {
+        "compute_type": "float32",
+        "beam_size": 15,
+        "best_of": 8,
+        "keep_model_loaded": True,
+        "use_hotwords": False,
+        "use_initial_prompt": False,
+        "silence_trim": False,
+        "normalize_audio": True,
+        "whisper_vad_filter": False,
+        "patience": 2.0,
+    },
+}
+
+
+def apply_stt_quality_profile(stt: SttConfig, profile_name: str) -> None:
+    profile = STT_QUALITY_PROFILES.get((profile_name or "").strip().lower())
+    if not profile:
+        return
+    for key, value in profile.items():
+        setattr(stt, key, value)
+    stt.quality = profile_name.strip().lower()
 
 
 @dataclass
@@ -69,6 +157,7 @@ class DaemonConfig:
     enabled_on_start: bool = False
     log_file: str = "~/.local/share/worklog-daemon/daemon.log"
     history_dir: str = "~/.local/share/worklog-daemon/history"
+    log_level: str = "info"  # debug | info | warning | error
 
 
 @dataclass
@@ -118,10 +207,15 @@ def load_config(path: Path | None = None) -> AppConfig:
         root / "config" / "settings.example.toml",
     ]
     config = AppConfig(root=root)
+    apply_stt_quality_profile(config.stt, config.stt.quality)
+
     for candidate in candidates:
         if candidate and candidate.is_file():
             with candidate.open("rb") as fh:
                 data = tomllib.load(fh)
+            stt_data = data.get("stt") if isinstance(data.get("stt"), dict) else {}
+            if "quality" in stt_data:
+                apply_stt_quality_profile(config.stt, str(stt_data["quality"]))
             for section, values in data.items():
                 if hasattr(config, section) and isinstance(values, dict):
                     _merge_dataclass(getattr(config, section), values)

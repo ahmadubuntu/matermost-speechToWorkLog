@@ -4,13 +4,15 @@ Voice-driven work logging for Mattermost. Speak in Persian (with DevOps / data p
 
 ## Features
 
-- **Local STT** — faster-whisper with Persian fine-tuned model (`vhdm/whisper-large-fa-v1`), CUDA when available
+- **Local STT** — faster-whisper with Persian fine-tuned model (`fa-large` / `vhdm/whisper-large-fa-v1`), CUDA when available. Audio is never sent to a cloud STT API.
+- **Choose model** — presets (`tiny`…`large-v3`) or a local path; offline mode with `local_files_only`
 - **Wake / stop words** — openWakeWord ONNX models (custom trainable)
 - **Technical vocabulary** — hotwords + fuzzy post-processing for Kubernetes, Helios, staging, etc.
 - **Category parser** — extracts backlog/story labels and formats Mattermost messages
 - **GNOME tray extension** — enable/disable from the system tray (GNOME Shell 50)
 - **D-Bus API** — `com.matermost.WorkLog` for extension and external control
 - **systemd user service** — auto-start on login
+- **Debug pipeline logs** — recording → STT → Mattermost stages
 
 ## Quick start
 
@@ -71,18 +73,56 @@ Enable the **WorkLog Tray** extension in GNOME Extensions. Click the microphone 
 ## CLI commands
 
 ```bash
+# List local STT model presets
+python -m daemon.main list-models
+
 # Run daemon with D-Bus (used by systemd)
 python -m daemon.main run
 
-# Start enabled immediately
-python -m daemon.main run --enable
+# Start enabled immediately, offline (no model download)
+python -m daemon.main --debug run --enable --model small --offline
 
-# Manual record
-python -m daemon.main record --duration 30
+# Manual record with debug pipeline logs
+python -m daemon.main --debug record --duration 15 --model fa-large
 
 # Test Mattermost
 python -m daemon.main test-mattermost --message "test"
 ```
+
+### Fully offline STT
+
+Inference is always on-device. Download models once with the built-in downloader:
+
+```bash
+# See presets + approximate sizes
+python -m daemon.main list-models
+
+# Exact Hub size, destination, confirmation, then download
+python -m daemon.main download-model fa-large
+# or smaller smoke-test model:
+python -m daemon.main download-model tiny
+```
+
+```toml
+[stt]
+model = "fa-large"
+local_files_only = true
+download_root = "models/whisper"
+```
+
+```bash
+python -m daemon.main --debug record --duration 15 --model fa-large --offline
+```
+
+### Debug logs
+
+Set `log_level = "debug"` in settings, or pass `--debug`. Pipeline markers:
+
+- Recording started / finished
+- Sending audio to STT model
+- Received text from model
+- Posting to Mattermost
+- Posted to Mattermost
 
 ## Wake word training
 

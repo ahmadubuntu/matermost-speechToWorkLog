@@ -51,17 +51,45 @@ class VoiceActivityDetector:
             logger.debug("VAD has_speech failed; using energy fallback", exc_info=True)
             return float(np.abs(audio).mean()) > 0.01
 
-    def trim_silence(self, audio: np.ndarray, threshold: float = 0.5) -> np.ndarray:
+    def trim_silence(
+        self,
+        audio: np.ndarray,
+        threshold: float = 0.5,
+        *,
+        pad_ms: int = 400,
+        min_silence_ms: int = 500,
+    ) -> np.ndarray:
         if audio.size == 0:
             return audio
         try:
-            timestamps = self._timestamps(audio, threshold=threshold)
+            self._ensure()
+            options = self._VadOptions(
+                threshold=threshold,
+                min_speech_duration_ms=100,
+                min_silence_duration_ms=min_silence_ms,
+                speech_pad_ms=pad_ms,
+            )
+            timestamps = self._get_speech_timestamps(
+                audio.astype(np.float32, copy=False),
+                options,
+                sampling_rate=self._sample_rate,
+            )
         except Exception:
             logger.warning("VAD trim failed; using raw audio", exc_info=True)
             return audio
         if not timestamps:
-            # Keep original audio — Whisper's own vad_filter can still help
             logger.info("VAD found no speech segments; keeping original audio")
             return audio
         parts = [audio[int(ts["start"]): int(ts["end"])] for ts in timestamps]
         return np.concatenate(parts).astype(np.float32, copy=False)
+
+    @staticmethod
+    def normalize(audio: np.ndarray, peak: float = 0.95) -> np.ndarray:
+        """Peak-normalize so quiet mic input uses more of the model's dynamic range."""
+        if audio.size == 0:
+            return audio
+        a = audio.astype(np.float32, copy=False)
+        mx = float(np.max(np.abs(a)))
+        if mx < 1e-6:
+            return a
+        return (a / mx) * peak

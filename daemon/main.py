@@ -10,16 +10,18 @@ import sys
 from pathlib import Path
 
 from daemon.config import load_config
-from daemon.dbus_service import run_dbus_service
 from daemon.mattermost.client import MattermostAPIError, MattermostClient
-from daemon.state_machine import WorkLogDaemon
+from daemon.stt.models import MODEL_PRESETS
 
 CHANNEL_TYPES = {"O": "public", "P": "private", "D": "DM", "G": "group"}
 
 
-def setup_logging(log_path: Path, verbose: bool = False) -> None:
+def setup_logging(log_path: Path, verbose: bool = False, level_name: str | None = None) -> None:
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    level = logging.DEBUG if verbose else logging.INFO
+    if level_name:
+        level = getattr(logging, level_name.upper(), logging.INFO)
+    else:
+        level = logging.DEBUG if verbose else logging.INFO
     handlers: list[logging.Handler] = [
         logging.StreamHandler(sys.stdout),
         logging.FileHandler(log_path, encoding="utf-8"),
@@ -28,12 +30,64 @@ def setup_logging(log_path: Path, verbose: bool = False) -> None:
         level=level,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         handlers=handlers,
+        force=True,
     )
+    if level > logging.DEBUG:
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
-def cmd_test_mattermost(config_path: Path | None, message: str) -> int:
+def _apply_stt_overrides(config, model: str | None, offline: bool, quality: str | None = None) -> None:
+    from daemon.config import apply_stt_quality_profile
+
+    if quality:
+        apply_stt_quality_profile(config.stt, quality)
+    if model:
+        config.stt.model = model
+    if offline:
+        config.stt.local_files_only = True
+
+
+def _log_stt_banner(config) -> None:
+    logging.info(
+        "STT always on THIS machine | model=%s device=%s compute=%s quality=%s "
+        "keep_loaded=%s beam=%s best_of=%s silence_trim=%s whisper_vad=%s "
+        "normalize=%s allow_download=%s",
+        config.stt.model,
+        config.stt.device,
+        config.stt.compute_type,
+        config.stt.quality,
+        config.stt.keep_model_loaded,
+        config.stt.beam_size,
+        config.stt.best_of,
+        config.stt.silence_trim,
+        config.stt.whisper_vad_filter,
+        config.stt.normalize_audio,
+        not config.stt.local_files_only,
+    )
+    # Optional VRAM snapshot (helps tune float32 vs float16)
+    try:
+        import subprocess
+
+        out = subprocess.check_output(
+            [
+                "nvidia-smi",
+                "--query-gpu=memory.used,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            text=True,
+            timeout=3,
+        ).strip()
+        used, total = [x.strip() for x in out.split(",")[:2]]
+        logging.info("GPU VRAM before load: %s / %s MiB", used, total)
+    except Exception:
+        pass
+
+
+
+def cmd_test_mattermost(config_path: Path | None, message: str, debug: bool) -> int:
     config = load_config(config_path)
-    setup_logging(config.log_path, verbose=False)
+    setup_logging(config.log_path, verbose=debug, level_name="debug" if debug else config.daemon.log_level)
     client = MattermostClient(config.mattermost)
     try:
         user = client.test_connection()
@@ -76,9 +130,9 @@ def cmd_test_mattermost(config_path: Path | None, message: str) -> int:
         return 1
 
 
-def cmd_list_channels(config_path: Path | None) -> int:
+def cmd_list_channels(config_path: Path | None, debug: bool) -> int:
     config = load_config(config_path)
-    setup_logging(config.log_path, verbose=False)
+    setup_logging(config.log_path, verbose=debug, level_name="debug" if debug else config.daemon.log_level)
     client = MattermostClient(config.mattermost)
     try:
         channels = client.list_my_channels()
@@ -104,18 +158,101 @@ def cmd_list_channels(config_path: Path | None) -> int:
     return 0
 
 
-def cmd_record(config_path: Path | None, duration: float) -> int:
+def cmd_list_models(show_remote_size: bool = False) -> int:
+    from daemon.stt.downloader import size_for_preset_or_id
+    from daemon.stt.models import format_bytes
+
+    print("Built-in STT presets (inference is always local on this machine):\n")
+    print(f"{'PRESET':<18} {'SIZE':<14} {'REPO':<48} DESCRIPTION")
+    print("-" * 110)
+    for name, meta in MODEL_PRESETS.items():
+        if show_remote_size:
+            try:
+                info = size_for_preset_or_id(name)
+                size = format_bytes(info.bytes_total) + ("~" if info.approximate else "")
+            except Exception:
+                size = format_bytes(meta["approx_bytes"]) + "~"
+        else:
+            size = format_bytes(meta["approx_bytes"]) + "~"
+        print(f"{name:<18} {size:<14} {meta['repo']:<48} {meta['desc']}")
+    print()
+    print("~ = approximate / catalog size. Use download-model for exact Hub size + confirm.")
+    print()
+    print("Download example:")
+    print("  python -m daemon.main download-model fa-large")
+    print("  python -m daemon.main download-model small --yes")
+    print()
+    print("Then set in settings.toml:")
+    print('  [stt]')
+    print('  model = "fa-large"')
+    print('  local_files_only = true')
+    print('  download_root = "models/whisper"')
+    return 0
+
+
+def cmd_download_model(
+    config_path: Path | None,
+    name: str,
+    yes: bool,
+    download_root_arg: str | None,
+) -> int:
+    from daemon.stt.downloader import default_download_root, download_stt_model
+
     config = load_config(config_path)
-    setup_logging(config.log_path, verbose=True)
+    root = default_download_root(config.root, download_root_arg or config.stt.download_root)
+    try:
+        path = download_stt_model(name, root, yes=yes)
+    except SystemExit as exc:
+        return int(exc.code or 1)
+    except Exception as exc:
+        logging.error("Download failed: %s", exc)
+        return 1
+    print()
+    print("Next steps:")
+    print(f'  Set [stt].model = "{name}"')
+    print(f'  Set [stt].download_root = "{config.stt.download_root}"')
+    print("  Optionally set local_files_only = true")
+    print(f"  Model path: {path}")
+    return 0
+
+
+def cmd_record(
+    config_path: Path | None,
+    duration: float,
+    debug: bool,
+    model: str | None,
+    offline: bool,
+    quality: str | None,
+) -> int:
+    from daemon.state_machine import WorkLogDaemon
+
+    config = load_config(config_path)
+    _apply_stt_overrides(config, model, offline, quality)
+    level = "debug" if debug else config.daemon.log_level
+    setup_logging(config.log_path, verbose=debug, level_name=level)
+    _log_stt_banner(config)
     daemon = WorkLogDaemon(config)
     message = daemon.record_and_post(duration=duration)
     print(message or "(no speech detected)")
     return 0 if message else 1
 
 
-def cmd_run(config_path: Path | None, enable_on_start: bool | None) -> int:
+def cmd_run(
+    config_path: Path | None,
+    enable_on_start: bool | None,
+    debug: bool,
+    model: str | None,
+    offline: bool,
+    quality: str | None,
+) -> int:
+    from daemon.dbus_service import run_dbus_service
+    from daemon.state_machine import WorkLogDaemon
+
     config = load_config(config_path)
-    setup_logging(config.log_path, verbose=True)
+    _apply_stt_overrides(config, model, offline, quality)
+    level = "debug" if debug else config.daemon.log_level
+    setup_logging(config.log_path, verbose=debug, level_name=level)
+    _log_stt_banner(config)
     daemon = WorkLogDaemon(config)
 
     should_enable = (
@@ -155,31 +292,71 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Path to settings.toml (default: ~/.config/worklog-daemon/settings.toml)",
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="Enable DEBUG logs (recording / STT / Mattermost stages)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     run_p = sub.add_parser("run", help="Run daemon with D-Bus service")
     run_p.add_argument("--enable", action="store_true", help="Start listening immediately")
     run_p.add_argument("--no-enable", action="store_true", help="Start disabled")
+    run_p.add_argument("--model", default=None, help="Override [stt].model preset/path")
+    run_p.add_argument("--offline", action="store_true", help="Do not download models (inference still local)")
+    run_p.add_argument(
+        "--quality",
+        choices=["economy", "balanced", "quality", "max_vram"],
+        default=None,
+        help="VRAM/accuracy profile",
+    )
 
     rec_p = sub.add_parser("record", help="Manual record and post (MVP test)")
     rec_p.add_argument("--duration", type=float, default=30.0, help="Recording seconds")
+    rec_p.add_argument("--model", default=None, help="Override [stt].model preset/path")
+    rec_p.add_argument("--offline", action="store_true", help="Do not download models (inference still local)")
+    rec_p.add_argument(
+        "--quality",
+        choices=["economy", "balanced", "quality", "max_vram"],
+        default=None,
+        help="VRAM/accuracy profile",
+    )
 
     test_p = sub.add_parser("test-mattermost", help="Test Mattermost connection and post")
     test_p.add_argument("--message", default="🎙️ WorkLog test message", help="Message to post")
 
     sub.add_parser("list-channels", help="List channels your token can access (find channel_id)")
+    list_models_p = sub.add_parser("list-models", help="List built-in local STT model presets")
+    list_models_p.add_argument(
+        "--remote-size",
+        action="store_true",
+        help="Query HuggingFace for current file sizes (needs network)",
+    )
+
+    dl_p = sub.add_parser("download-model", help="Download an STT model after size confirmation")
+    dl_p.add_argument("name", help="Preset (fa-large, small, …) or HuggingFace repo id")
+    dl_p.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompt")
+    dl_p.add_argument(
+        "--download-root",
+        default=None,
+        help="Override cache directory (default: [stt].download_root)",
+    )
 
     args = parser.parse_args(argv)
 
     if args.command == "run":
         enable = True if args.enable else False if args.no_enable else None
-        return cmd_run(args.config, enable)
+        return cmd_run(args.config, enable, args.debug, args.model, args.offline, args.quality)
     if args.command == "record":
-        return cmd_record(args.config, args.duration)
+        return cmd_record(args.config, args.duration, args.debug, args.model, args.offline, args.quality)
     if args.command == "test-mattermost":
-        return cmd_test_mattermost(args.config, args.message)
+        return cmd_test_mattermost(args.config, args.message, args.debug)
     if args.command == "list-channels":
-        return cmd_list_channels(args.config)
+        return cmd_list_channels(args.config, args.debug)
+    if args.command == "list-models":
+        return cmd_list_models(show_remote_size=args.remote_size)
+    if args.command == "download-model":
+        return cmd_download_model(args.config, args.name, args.yes, args.download_root)
     return 1
 
 

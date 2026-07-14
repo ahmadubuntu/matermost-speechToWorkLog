@@ -114,8 +114,10 @@ class WorkLogDaemon:
 
     def record_and_post(self, duration: float = 30.0) -> str:
         """Manual recording for CLI/testing without wake word."""
+        logger.debug("Recording started (manual, %.1fs)", duration)
         self._set_state(DaemonState.RECORDING, f"Recording {duration}s")
         audio = self._capture.record_seconds(duration)
+        logger.debug("Recording finished: samples=%d", int(audio.size))
         return self._process_audio(audio)
 
     def _listen_loop(self) -> None:
@@ -178,6 +180,7 @@ class WorkLogDaemon:
         self._record_stop.clear()
         self._set_state(DaemonState.RECORDING, "Recording…")
         logger.info("Recording started")
+        logger.debug("Recording started (wake/VAD)")
 
     def _finish_recording(self) -> None:
         audio = (
@@ -186,25 +189,54 @@ class WorkLogDaemon:
             else np.array([], dtype=np.float32)
         )
         self._recording_buffer = []
+        logger.debug("Recording stopped: samples=%d — starting processing", int(audio.size))
         threading.Thread(target=self._process_audio, args=(audio,), daemon=True).start()
 
     def _process_audio(self, audio: np.ndarray) -> str:
         result_text = ""
         try:
             self._set_state(DaemonState.TRANSCRIBING, "Transcribing")
-            trimmed = self._vad.trim_silence(audio)
-            text = self._transcriber.transcribe(trimmed, self._config.audio.sample_rate)
+            logger.debug("Pre-processing audio, raw_samples=%d", int(audio.size))
+            processed = audio.astype(np.float32, copy=False)
+            if self._config.stt.silence_trim:
+                processed = self._vad.trim_silence(processed, pad_ms=500, min_silence_ms=700)
+                logger.debug("After silence trim: samples=%d", int(processed.size))
+            else:
+                logger.debug("silence_trim=false — keeping full recording for max quality")
+            if self._config.stt.normalize_audio:
+                processed = self._vad.normalize(processed)
+                logger.debug(
+                    "Normalized audio peak=%.3f",
+                    float(np.max(np.abs(processed))) if processed.size else 0.0,
+                )
+            logger.debug("Sending audio to STT model, samples=%d", int(processed.size))
+            text = self._transcriber.transcribe(processed, self._config.audio.sample_rate)
+            logger.debug(
+                "Received from STT model: %s",
+                text[:200] if text else "(empty)",
+            )
             if not text:
-                self._set_state(DaemonState.IDLE, "No speech detected")
+                reason = "unreliable transcript rejected" if self._transcriber.last_unreliable else "no speech"
+                logger.warning("Skip Mattermost post: %s", reason)
+                self._set_state(DaemonState.IDLE, reason)
+                if self._config.notifications.enabled:
+                    self._notify("Work log skipped", reason)
                 return ""
 
             parsed = self._parser.parse(text)
             message = parsed.format_mattermost()
+            logger.debug("Parsed for Mattermost: %s", message[:200])
 
             self._set_state(DaemonState.POSTING, "Posting to Mattermost")
+            logger.debug("Posting to Mattermost channel=%s", self._config.mattermost.channel_id)
             result = self._mattermost.post_message(message)
+            logger.debug("Posted to Mattermost: post_id=%s", result.post_id)
+            logger.info("Posted to Mattermost: post_id=%s", result.post_id)
             self._save_history(text, message, result.post_id)
-            self._transcriber.unload()
+            if not self._config.stt.keep_model_loaded:
+                self._transcriber.unload()
+            else:
+                logger.debug("Keeping STT model loaded on device (keep_model_loaded=true)")
             result_text = message
 
             if self._config.notifications.enabled:

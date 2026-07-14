@@ -21,12 +21,34 @@ sensitivity = 0.5
 silence_stop_seconds = 2.0
 
 [stt]
-model = "vhdm/whisper-large-fa-v1"
-# Fallback if Persian model unavailable: "large-v3-turbo"
-device = "auto"  # auto | cuda | cpu
-compute_type = "int8_float16"  # use "int8" on CPU
+# STT always runs locally on this machine (faster-whisper). Audio is NOT sent to a cloud STT API.
+# --offline / local_files_only only blocks downloading models; inference is always on-device.
+# Choose a preset: tiny | base | small | medium | large-v3-turbo | large-v3 | fa-large
+# Download first:  python -m daemon.main download-model fa-large
+model = "fa-large"
+fallback_model = "large-v3-turbo"
+# GPU: auto | cuda | cpu
+device = "cuda"
+# Quality / VRAM profile: economy | balanced | quality | max_vram
+# max_vram → float32 + wide beam + keep full audio (no aggressive silence trim)
+quality = "max_vram"
 language = "fa"
 vocabulary_file = "config/vocabulary.txt"
+local_files_only = false
+download_root = "models/whisper"
+use_hotwords = false
+use_initial_prompt = false
+initial_prompt = ""
+beam_size = 15
+best_of = 8
+patience = 2.0
+log_prob_threshold = -1.5
+condition_on_previous_text = false
+keep_model_loaded = true
+compute_type = "float32"
+silence_trim = false
+whisper_vad_filter = false
+normalize_audio = true
 
 [parser]
 categories_file = "config/categories.yaml"
@@ -35,6 +57,8 @@ categories_file = "config/categories.yaml"
 enabled_on_start = false
 log_file = "~/.local/share/worklog-daemon/daemon.log"
 history_dir = "~/.local/share/worklog-daemon/history"
+# debug | info | warning | error
+log_level = "info"
 
 [notifications]
 enabled = true

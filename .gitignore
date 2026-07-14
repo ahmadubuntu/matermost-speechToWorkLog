@@ -15,6 +15,7 @@ config/settings.toml
 history/
 *.log
 models/*.onnx
+models/whisper/
 
 # IDE
 .cursor/
