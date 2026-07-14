@@ -24,8 +24,10 @@ python3 -m venv "$VENV_DIR"
 source "$VENV_DIR/bin/activate"
 pip install --upgrade pip wheel
 pip install -e "$ROOT"
-# openwakeword has no Py3.14 wheel for tflite-runtime; ONNX mode works with --no-deps
-pip install openwakeword --no-deps 2>/dev/null || true
+# openwakeword pulls tflite-runtime (no Py3.14 wheel). Install OWW without deps,
+# then the ONNX stack + extras listed in pyproject [wake] (skip tflite).
+pip install "openwakeword>=0.6.0" --no-deps
+pip install "requests>=2.0" "scipy>=1.3" "scikit-learn>=1.0" "onnxruntime>=1.16" "tqdm>=4.0"
 
 echo "==> Setting up config"
 mkdir -p "$CONFIG_DIR"
@@ -46,9 +48,25 @@ gnome-extensions enable "$EXT_UUID" 2>/dev/null || true
 
 echo "==> Installing systemd user service"
 mkdir -p "$SERVICE_DIR"
-sed "s|%h|$HOME|g" "$ROOT/systemd/worklog-daemon.service" > "$SERVICE_FILE"
-# Point ExecStart to installed venv
-sed -i "s|\.local/share/worklog-daemon/venv|$VENV_DIR|g" "$SERVICE_FILE"
+# Write absolute paths once — do NOT sed %h then also replace the venv fragment
+# (that produced /home/user//home/user/.local/... before).
+cat > "$SERVICE_FILE" <<EOF
+[Unit]
+Description=Mattermost Speech-to-WorkLog Daemon
+After=sound.target pipewire.service pipewire-pulse.service
+Wants=pipewire.service
+
+[Service]
+Type=simple
+WorkingDirectory=$ROOT
+Environment=WORKLOG_CONFIG=$CONFIG_FILE
+ExecStart=$VENV_DIR/bin/python -m daemon.main run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
 
 systemctl --user daemon-reload
 systemctl --user enable worklog-daemon.service

@@ -21,6 +21,8 @@ class WakeWordDetector:
         self._model = None
         self._wake_key: str | None = None
         self._stop_key: str | None = None
+        self._load_attempted = False
+        self._unavailable_reason: str | None = None
 
     def _resolve_model(self, relative: str) -> Path:
         path = Path(relative)
@@ -28,16 +30,35 @@ class WakeWordDetector:
             path = self._root / path
         return path
 
+    @property
+    def unavailable_reason(self) -> str | None:
+        """Human-readable reason models cannot be used (after probe)."""
+        self.probe()
+        return self._unavailable_reason
+
+    def probe(self) -> bool:
+        """Return True if ONNX wake/stop models are loadable. Never raises."""
+        self._load()
+        return self._model is not None
+
     def _load(self) -> None:
-        if self._model is not None:
+        if self._load_attempted:
             return
+        self._load_attempted = True
+
         try:
             from openwakeword.model import Model
         except ImportError as exc:
-            raise RuntimeError(
-                "openwakeword is required for wake word detection. "
-                "Install with: pip install openwakeword"
-            ) from exc
+            # Common when install used --no-deps and requests/scipy are missing
+            missing = getattr(exc, "name", None) or str(exc)
+            self._unavailable_reason = (
+                f"openwakeword import failed ({missing}). "
+                f"In the daemon venv run: pip install -e '.[wake]' "
+                f"or: pip install openwakeword --no-deps && pip install requests scipy scikit-learn onnxruntime"
+            )
+            logger.warning("%s", self._unavailable_reason)
+            self._model = None
+            return
 
         wake_path = self._resolve_model(self._config.wake_model)
         stop_path = self._resolve_model(self._config.stop_model)
@@ -48,28 +69,39 @@ class WakeWordDetector:
             model_paths.append(str(wake_path))
             wake_key = wake_path.stem
         else:
-            logger.warning("Wake model not found at %s — using text fallback", wake_path)
+            logger.warning("Wake model not found at %s", wake_path)
 
         if stop_path.is_file():
             model_paths.append(str(stop_path))
             stop_key = stop_path.stem
         else:
-            logger.warning("Stop model not found at %s — using text fallback", stop_path)
+            logger.warning("Stop model not found at %s", stop_path)
 
-        if model_paths:
+        if not model_paths:
+            self._unavailable_reason = (
+                f"No wake/stop ONNX models (looked for {wake_path.name}, {stop_path.name}). "
+                f"Train with scripts/train-wake-word.sh or set wake_word.mode = \"vad\""
+            )
+            logger.warning("%s", self._unavailable_reason)
+            self._model = None
+            return
+
+        try:
             self._model = Model(
                 wakeword_models=model_paths,
                 inference_framework="onnx",
             )
             self._wake_key = wake_key
             self._stop_key = stop_key
-        else:
+            self._unavailable_reason = None
+        except Exception as exc:
+            self._unavailable_reason = f"Failed loading wake models: {exc}"
+            logger.warning("%s", self._unavailable_reason)
             self._model = None
 
     @property
     def available(self) -> bool:
-        self._load()
-        return self._model is not None
+        return self.probe()
 
     def process_chunk(self, audio: np.ndarray) -> str | None:
         """Return 'wake', 'stop', or None."""

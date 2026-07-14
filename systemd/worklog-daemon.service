@@ -5,6 +5,9 @@ Wants=pipewire.service
 
 [Service]
 Type=simple
+# Prefer installing via scripts/install.sh — it writes absolute WorkingDirectory
+# and ExecStart. Manual install: replace paths below; do not combine sed of %h
+# with a second substitution of the venv path fragment.
 Environment=WORKLOG_CONFIG=%h/.config/worklog-daemon/settings.toml
 ExecStart=%h/.local/share/worklog-daemon/venv/bin/python -m daemon.main run
 Restart=on-failure

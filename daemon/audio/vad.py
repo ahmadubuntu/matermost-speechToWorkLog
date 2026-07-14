@@ -1,4 +1,4 @@
-"""Voice activity detection using Silero VAD via faster-whisper."""
+"""Voice activity detection — energy gate for live audio + Silero for trim."""
 
 from __future__ import annotations
 
@@ -10,7 +10,12 @@ logger = logging.getLogger(__name__)
 
 
 class VoiceActivityDetector:
-    """Thin wrapper around faster-whisper's Silero VAD utilities."""
+    """Live speech uses RMS energy (reliable on short chunks).
+
+    Silero via faster-whisper is used for post-record silence trimming; on
+    ~80ms streaming windows it often returns no timestamps even when speech is
+    clearly present, which previously blocked VAD wake mode entirely.
+    """
 
     def __init__(self, sample_rate: int = 16000) -> None:
         self._sample_rate = sample_rate
@@ -25,6 +30,42 @@ class VoiceActivityDetector:
         self._get_speech_timestamps = get_speech_timestamps
         self._ready = True
 
+    @staticmethod
+    def rms(audio: np.ndarray) -> float:
+        if audio.size == 0:
+            return 0.0
+        a = audio.astype(np.float32, copy=False)
+        return float(np.sqrt(np.mean(np.square(a))))
+
+    def energy_threshold(self, sensitivity: float = 0.5) -> float:
+        """Map wake_word.sensitivity (0..1, higher = more sensitive) → RMS gate."""
+        s = min(max(float(sensitivity), 0.05), 0.95)
+        # sensitivity 0.5 → ~0.035 ; 0.8 → ~0.014 ; 0.3 → ~0.056
+        return max(0.012, 0.07 * (1.0 - s))
+
+    def has_speech(
+        self,
+        audio: np.ndarray,
+        threshold: float = 0.5,
+        *,
+        sensitivity: float = 0.5,
+    ) -> bool:
+        if audio.size == 0:
+            return False
+        energy = self.rms(audio)
+        gate = self.energy_threshold(sensitivity)
+        if energy >= gate:
+            return True
+
+        # Quiet audio: try Silero only on longer windows (≥250ms)
+        if audio.size < int(self._sample_rate * 0.25):
+            return False
+        try:
+            return len(self._timestamps(audio, threshold=min(threshold, 0.4))) > 0
+        except Exception:
+            logger.debug("VAD has_speech Silero failed; energy=%.4f gate=%.4f", energy, gate)
+            return False
+
     def _timestamps(self, audio: np.ndarray, threshold: float = 0.5) -> list[dict]:
         self._ensure()
         options = self._VadOptions(
@@ -38,18 +79,6 @@ class VoiceActivityDetector:
             options,
             sampling_rate=self._sample_rate,
         )
-
-    def has_speech(self, audio: np.ndarray, threshold: float = 0.5) -> bool:
-        if audio.size == 0:
-            return False
-        # Silero needs at least one window (~512 samples)
-        if audio.size < 512:
-            return float(np.abs(audio).mean()) > 0.01
-        try:
-            return len(self._timestamps(audio, threshold=threshold)) > 0
-        except Exception:
-            logger.debug("VAD has_speech failed; using energy fallback", exc_info=True)
-            return float(np.abs(audio).mean()) > 0.01
 
     def trim_silence(
         self,

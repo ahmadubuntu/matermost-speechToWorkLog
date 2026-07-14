@@ -28,8 +28,11 @@ alwaysApply: false
 
 ## Wake word
 
-- Prefer custom ONNX via `scripts/train-wake-word.sh`
-- Until trained: `wake_word.mode = "vad"` (speech start / silence stop)
+- Default mode is **`vad`** (speech starts / silence stops) — works without custom ONNX
+- `openwakeword` needs ONNX models + deps; install via `scripts/install.sh` (OWW `--no-deps` + requests/scipy/sklearn/onnxruntime)
+- If mode=`openwakeword` but import/models fail → daemon falls back to VAD (idle message says so), not ERROR
+- Train: `scripts/train-wake-word.sh`
+- Py3.14: skip `tflite-runtime`; ONNX path is enough
 - openWakeWord on Py3.14 may need `--no-deps` install (see README)
 
 ## Tray

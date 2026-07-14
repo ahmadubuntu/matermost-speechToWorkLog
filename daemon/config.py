@@ -41,7 +41,8 @@ class AudioConfig:
 @dataclass
 class WakeWordConfig:
     enabled: bool = True
-    mode: str = "openwakeword"
+    # "vad" works without custom ONNX; "openwakeword" needs models + deps
+    mode: str = "vad"
     wake_phrase: str = "helios"
     stop_phrase: str = "tamam"
     wake_model: str = "models/wake_helios.onnx"

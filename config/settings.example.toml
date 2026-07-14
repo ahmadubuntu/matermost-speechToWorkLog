@@ -10,14 +10,16 @@ channels = 1
 
 [wake_word]
 enabled = true
-# mode: openwakeword (phrase models) or vad (speech starts recording, silence stops)
-mode = "openwakeword"
+# mode: vad (speech starts / silence stops — default) | openwakeword (needs ONNX models)
+# If openwakeword is set but models/deps are missing, the daemon auto-falls back to vad.
+mode = "vad"
 wake_phrase = "helios"
 stop_phrase = "tamam"
 # Paths to custom openWakeWord ONNX models (train with scripts/train-wake-word.sh)
 wake_model = "models/wake_helios.onnx"
 stop_model = "models/stop_tamam.onnx"
 sensitivity = 0.5
+# In vad mode: higher sensitivity = easier start-on-speech (RMS gate). Try 0.7 if quiet mic.
 silence_stop_seconds = 2.0
 
 [stt]

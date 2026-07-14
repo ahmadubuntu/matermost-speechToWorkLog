@@ -55,7 +55,7 @@ Default quality: clean first pass (`use_hotwords=false`, `use_initial_prompt=fal
 ## Open work / likely next fixes
 
 1. Grow `config/categories.yaml` aliases whenever Whisper invents new misspellings.
-2. Train wake/stop ONNX (`scripts/train-wake-word.sh`) or keep `wake_word.mode = "vad"`.
+2. Train wake/stop ONNX (`scripts/train-wake-word.sh`) or keep `wake_word.mode = "vad"` (default). If mode is `openwakeword` but deps/models are missing, the daemon **auto-falls back to VAD** instead of tray Error.
 3. Polish GNOME extension install / preferences UI.
 4. STT quality tuning under 4GB VRAM (OOM → auto float16 fallback already exists).
 

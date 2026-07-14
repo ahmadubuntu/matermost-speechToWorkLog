@@ -6,7 +6,7 @@ import asyncio
 import logging
 
 from dbus_next.aio import MessageBus
-from dbus_next.constants import BusType
+from dbus_next.constants import BusType, RequestNameReply
 from dbus_next.service import ServiceInterface, method, signal
 
 from daemon.state_machine import DaemonState, WorkLogDaemon
@@ -48,18 +48,19 @@ class WorkLogDBusInterface(ServiceInterface):
     @method()
     def GetStatus(self) -> "ss":
         status = self._daemon.get_status()
-        return status["state"], status["message"]
+        # dbus_next requires a list for multi-arg out signatures (not a tuple)
+        return [status["state"], status["message"]]
 
     @method()
     def GetConfig(self) -> "ss":
-        return (
+        return [
             self._daemon._config.wake_word.wake_phrase,
             self._daemon._config.wake_word.stop_phrase,
-        )
+        ]
 
     @signal()
     def StatusChanged(self, state: "s", message: "s") -> "ss":
-        pass
+        return [state, message]
 
 
 async def run_dbus_service(daemon: WorkLogDaemon) -> None:
@@ -68,8 +69,9 @@ async def run_dbus_service(daemon: WorkLogDaemon) -> None:
     bus.export(DBUS_PATH, interface)
 
     reply = await bus.request_name(DBUS_NAME)
-    if reply != 1:  # REQUEST_NAME_REPLY_PRIMARY_OWNER
+    if reply != RequestNameReply.PRIMARY_OWNER:
         logger.warning("Could not acquire D-Bus name %s (reply=%s)", DBUS_NAME, reply)
+        return
 
     logger.info("D-Bus service running at %s", DBUS_NAME)
     await asyncio.Future()
