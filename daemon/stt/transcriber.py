@@ -293,14 +293,20 @@ class Transcriber:
         )
 
         text = self._vocabulary.post_process(best_text or "")
-        if self._looks_like_garbage(text, duration_s):
+        if self._config.reject_unreliable and self._looks_like_garbage(text, duration_s):
             self.last_unreliable = True
             logger.warning(
-                "Transcript unreliable for %.1fs audio (%r) — will NOT post to Mattermost",
+                "Transcript unreliable for %.1fs audio (%r) — will NOT post "
+                "(set [stt].reject_unreliable=true only if you want this filter)",
                 duration_s,
                 text,
             )
             text = ""
+        elif self._looks_like_garbage(text, duration_s):
+            logger.info(
+                "Low-confidence transcript kept (reject_unreliable=false): %r",
+                (text or "")[:120],
+            )
 
         elapsed = time.perf_counter() - started
         logger.debug(

@@ -15,8 +15,8 @@ def test_load_example_config():
     assert config.stt.local_files_only is False
     assert config.stt.download_root == "models/whisper"
     assert config.daemon.log_level == "info"
-    assert config.wake_word.wake_phrase == "helios"
-    assert config.wake_word.mode in ("openwakeword", "vad")
+    assert config.wake_word.wake_phrase == "بنویس"
+    assert config.wake_word.mode in ("openwakeword", "vad", "phrase")
 
 
 def test_model_presets_resolve():

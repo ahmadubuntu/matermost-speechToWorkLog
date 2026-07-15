@@ -59,3 +59,24 @@ class TestCategoryParser:
         parser = CategoryParser("config/categories.yaml", ROOT)
         entry = parser.parse("یک کار ساده")
         assert entry.format_mattermost()
+
+    def test_parse_kafka_story_does_not_crash(self):
+        """Regression: _match_known_prefix returns (cats, consumed:int) — must not become action."""
+        parser = CategoryParser("config/categories.yaml", ROOT)
+        entry = parser.parse("کاوکا و استوری جدید")
+        assert isinstance(entry.action, str)
+        assert entry.format_mattermost()
+        assert "Helios" not in entry.format_mattermost() or "استوری" in entry.raw
+
+    def test_fuzzy_does_not_map_pik_to_topic(self):
+        vp = VocabularyProcessor("config/vocabulary.txt", ROOT, "config/categories.yaml")
+        result = vp.post_process("بیا پیک کاوکا برام بسازی؟")
+        assert "Kafka" in result
+        assert "topic" not in result.lower()
+        assert "پیک" in result
+
+    def test_fuzzy_does_not_expand_story_alone(self):
+        vp = VocabularyProcessor("config/vocabulary.txt", ROOT, "config/categories.yaml")
+        result = vp.post_process("کاوکا و استوری جدید")
+        assert "Kafka" in result
+        assert "استوری Helios" not in result

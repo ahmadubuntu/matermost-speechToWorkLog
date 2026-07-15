@@ -9,18 +9,22 @@ channels = 1
 # device = 0  # uncomment and set index for a specific microphone
 
 [wake_word]
+# Master switch: false = no recording even if tray shows enabled (restart after change).
 enabled = true
-# mode: vad (speech starts / silence stops — default) | openwakeword (needs ONNX models)
-# If openwakeword is set but models/deps are missing, the daemon auto-falls back to vad.
-mode = "vad"
-wake_phrase = "helios"
-stop_phrase = "tamam"
-# Paths to custom openWakeWord ONNX models (train with scripts/train-wake-word.sh)
+
+# phrase     → say wake_phrase in the recording; no ONNX needed (good for videos)
+# openwakeword → real-time wake ONNX (train once; falls back to phrase if models missing)
+# vad        → any speech starts recording (sensitive)
+mode = "phrase"
+
+wake_phrase = "بنویس"
+stop_phrase = "تمام"
 wake_model = "models/wake_helios.onnx"
 stop_model = "models/stop_tamam.onnx"
+
+# VAD trigger sensitivity (phrase mode also uses ≥0.5). Lower = harder to start recording.
 sensitivity = 0.5
-# In vad mode: higher sensitivity = easier start-on-speech (RMS gate). Try 0.7 if quiet mic.
-silence_stop_seconds = 2.0
+silence_stop_seconds = 2.5
 
 [stt]
 # STT always runs locally on this machine (faster-whisper). Audio is NOT sent to a cloud STT API.
@@ -51,11 +55,14 @@ compute_type = "float32"
 silence_trim = false
 whisper_vad_filter = false
 normalize_audio = true
+# false = always post Whisper text; true = skip short/low-confidence transcripts
+reject_unreliable = false
 
 [parser]
 categories_file = "config/categories.yaml"
 
 [daemon]
+# true = start listening on login (tray enable not needed each boot)
 enabled_on_start = false
 log_file = "~/.local/share/worklog-daemon/daemon.log"
 history_dir = "~/.local/share/worklog-daemon/history"
@@ -64,3 +71,5 @@ log_level = "info"
 
 [notifications]
 enabled = true
+# phrase mode: notify when wake_phrase ("بنویس") was not heard in the recording
+notify_wake_miss = false

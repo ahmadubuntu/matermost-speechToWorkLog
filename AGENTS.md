@@ -1,6 +1,6 @@
 # Agent guide — Mattermost Speech-to-WorkLog
 
-Read this before exploring the repo. Version: **0.2.0**. Repo: https://github.com/ahmadubuntu/matermost-speechToWorkLog
+Read this before exploring the repo. Version: **0.3.0**. Repo: https://github.com/ahmadubuntu/matermost-speechToWorkLog
 
 ## What this is
 

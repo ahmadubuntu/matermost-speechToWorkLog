@@ -21,10 +21,12 @@ class ParsedEntry:
     raw: str
 
     def format_mattermost(self) -> str:
+        action = self.action if isinstance(self.action, str) else str(self.action or "")
+        raw = self.raw if isinstance(self.raw, str) else str(self.raw or "")
         if not self.categories:
-            return self.action or self.raw
+            return action or raw
         header = " › ".join(f"**{cat}**" for cat in self.categories)
-        body = self.action.strip() if self.action else self.raw.strip()
+        body = action.strip() if action else raw.strip()
         return f"{header}\n{body}"
 
 
@@ -67,8 +69,9 @@ class CategoryParser:
 
         verb_index = self._find_verb_index(cleaned)
         if verb_index is None:
-            categories, remainder = self._match_known_prefix(cleaned)
+            categories, consumed = self._match_known_prefix(cleaned)
             if categories:
+                remainder = cleaned[consumed:].strip(" ،,.")
                 return ParsedEntry(categories=categories, action=remainder, raw=text)
             return ParsedEntry(categories=[], action=cleaned, raw=text)
 

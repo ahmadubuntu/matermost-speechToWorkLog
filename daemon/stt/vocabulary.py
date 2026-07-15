@@ -104,16 +104,17 @@ class VocabularyProcessor:
         return result
 
     def _fuzzy_fix_aliases(self, text: str) -> str:
-        persian_aliases = [
+        # Prefer multi-word phonetic phrases; single tokens need near-exact scores
+        # so common words like «پیک» don't become «topic» via «تاپیک».
+        multi = [
             k for k in self._aliases
-            if re.search(r"[\u0600-\u06FF]", k) and " " in k.strip()
+            if re.search(r"[\u0600-\u06FF]", k) and " " in k.strip() and len(k.strip()) >= 4
         ]
-        # Also include single-token Persian aliases
-        persian_aliases += [
+        single = [
             k for k in self._aliases
-            if re.search(r"[\u0600-\u06FF]", k) and " " not in k.strip() and k not in persian_aliases
+            if re.search(r"[\u0600-\u06FF]", k) and " " not in k.strip() and len(k.strip()) >= 4
         ]
-        if not persian_aliases:
+        if not multi and not single:
             return text
 
         tokens = _TOKEN_RE.findall(text)
@@ -127,18 +128,28 @@ class VocabularyProcessor:
                 chunk_tokens = tokens[i : i + width]
                 if any(re.fullmatch(r"\s+|[،,./؟?]+", t or "") for t in chunk_tokens):
                     continue
-                # Allow mixed Persian chunks (all must have a letter)
                 if not all(re.search(r"[\u0600-\u06FFa-zA-Z]", t) for t in chunk_tokens):
                     continue
                 phrase = _normalize_persian_spacing("".join(chunk_tokens))
                 if len(phrase) < 3:
                     continue
-                hit = process.extractOne(phrase, persian_aliases, scorer=fuzz.WRatio)
-                threshold = 84 if width >= 2 else 90
-                if hit and hit[1] >= threshold:
-                    canonical = self._aliases[hit[0]]
+                candidates = multi if width >= 2 else single
+                if not candidates:
+                    continue
+                hit = process.extractOne(phrase, candidates, scorer=fuzz.WRatio)
+                if not hit:
+                    continue
+                alias_key, score, _ = hit[0], hit[1], hit[2] if len(hit) > 2 else None
+                # Length must be similar — blocks پیک≈تاپیک and استوری≈استوری هلیوس
+                a_len = len(_normalize_persian_spacing(alias_key))
+                p_len = len(phrase)
+                if a_len == 0 or abs(a_len - p_len) > max(2, int(0.35 * max(a_len, p_len))):
+                    continue
+                threshold = 88 if width >= 2 else 93
+                if score >= threshold:
+                    canonical = self._aliases[alias_key]
                     out.append(canonical)
-                    logger.debug("Fuzzy FA %r -> %r (%s)", phrase, canonical, hit[1])
+                    logger.debug("Fuzzy FA %r -> %r (%s)", phrase, canonical, score)
                     i += width
                     matched = True
                     break

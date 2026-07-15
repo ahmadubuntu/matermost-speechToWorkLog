@@ -41,10 +41,11 @@ class AudioConfig:
 @dataclass
 class WakeWordConfig:
     enabled: bool = True
-    # "vad" works without custom ONNX; "openwakeword" needs models + deps
-    mode: str = "vad"
-    wake_phrase: str = "helios"
-    stop_phrase: str = "tamam"
+    # vad | phrase | openwakeword
+    # phrase = no ONNX needed; transcript must contain wake_phrase or post is skipped
+    mode: str = "phrase"
+    wake_phrase: str = "بنویس"
+    stop_phrase: str = "تمام"
     wake_model: str = "models/wake_helios.onnx"
     stop_model: str = "models/stop_tamam.onnx"
     sensitivity: float = 0.5
@@ -75,6 +76,9 @@ class SttConfig:
     compression_ratio_threshold: float = 2.4
     condition_on_previous_text: bool = False
     reject_avg_logprob: float = -0.8
+    # If true, discard short/low-confidence transcripts instead of posting them.
+    # Default false: post whatever Whisper returns (user can re-enable filtering).
+    reject_unreliable: bool = False
     keep_model_loaded: bool = True
     # Audio front-end (more signal retained → better accuracy, uses a bit more GPU work)
     silence_trim: bool = True
@@ -164,6 +168,8 @@ class DaemonConfig:
 @dataclass
 class NotificationsConfig:
     enabled: bool = True
+    # Notify when wake_phrase was not heard in phrase mode (off by default).
+    notify_wake_miss: bool = False
 
 
 @dataclass
